@@ -41,13 +41,14 @@ It lists what it found, with the file, the line and how to fix it:
 What you'll use next:
 
 ```
-npx tellsweep --fix --dry-run --diff   # show what --fix would remove, change nothing
-npx tellsweep --fix                    # remove the debris
+npx tellsweep --fix                    # show the debris it would remove, then ask before removing it
+npx tellsweep --fix --dry-run --diff   # only show it
 npx tellsweep init                     # write a config file and a GitHub Actions workflow, then check
 npx tellsweep --explain emoji-log      # what one rule catches and how to fix it
 ```
 
 `--fix` removes only debris, such as chat preambles and committed tool files. It never rewrites your copy or design.
+In a script or CI there's nobody to ask, so it changes nothing unless you add `--yes`.
 Every option is in [docs/usage.md](docs/usage.md).
 
 Useful? A ⭐ on GitHub helps other people find it.
@@ -94,7 +95,7 @@ To run just one part of the default check, use `--preset agent` (AI leftovers, a
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
   with:
     fetch-depth: 0      # changed-only compares the pull request with its base branch
-- uses: RunTimeAdmin/tellsweep@v0.40.0
+- uses: RunTimeAdmin/tellsweep@v0.41.0
   with:
     fail-on: P0         # P1 or P2 to be stricter, none to only annotate
     changed-only: true  # on pull requests, only the lines they change
@@ -110,7 +111,7 @@ staged:
 
 ```yaml
 - repo: https://github.com/RunTimeAdmin/tellsweep
-  rev: v0.40.0
+  rev: v0.41.0
   hooks:
     - id: tellsweep
 ```

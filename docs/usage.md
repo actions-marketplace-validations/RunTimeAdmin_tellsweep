@@ -8,8 +8,9 @@ Every option, CI setup, shared settings, your own rules and waivers. The [README
 
 | Option | What it does |
 |---|---|
-| `--fix` | Removes debris: chat preambles and sign-off lines, ChatGPT citation markers, comments written to the chat, box-drawing banners (the section name stays). Committed AI-tool, backup (`.bak`, `.orig`) and `.env` files are untracked and added to `.gitignore`, never deleted. Copy and design are never touched. A `.gitignore` that is a symbolic link is left alone, since writing through it would change a file outside the repository |
-| `--dry-run` | With `--fix`: say what would change, change nothing |
+| `--fix` | Shows every change it would make, as a diff, and asks yes or no before it makes any. With several folders or files it asks for each. With nobody to ask (CI, a hook, a pipe, an agent's shell) it shows the changes, makes none and exits 2, unless you add `--yes`. It removes debris: chat preambles and sign-off lines, ChatGPT citation markers, comments written to the chat, box-drawing banners (the section name stays). Committed AI-tool, backup (`.bak`, `.orig`) and `.env` files are untracked and added to `.gitignore`, never deleted. Copy and design are never touched. A chat opener goes only when it announces what follows (`Sure! Here is...`), and a citation marker only in the text and links of documents and HTML pages, not in their code: the rest are reported and left for you. A file that isn't UTF-8 is left alone, since writing it back would damage its other characters, and so is one git refuses to untrack: the report says why. A `.gitignore` that is a symbolic link is left alone, since writing through it would change a file outside the repository |
+| `--yes` | With `--fix`: make the changes without asking. For a script |
+| `--dry-run` | With `--fix`: say what would change, change nothing, ask nothing |
 | `--diff` | With `--fix`: also show each change as a unified diff (`--- a/`, `+++ b/`, `@@` hunks), before the report, `.gitignore` lines included. `--fix --dry-run --diff` shows the patch and writes nothing. A file's diff stops at 200 lines and says so. With `--format json` each target gets `diffs: [{ file, diff, truncated }]` |
 | `--fail-on P0\|P1\|P2\|none` | Exit 1 on a finding at this level or worse. Default `P0`; `P1` with `--preset security` and `tellsweep audit` |
 | `--preset agent\|site\|launch\|security\|compliance` | Run one part of tellsweep. `agent`: pasted chat, AI tool and backup files, keys, MCP and agent settings, code leftovers. `site`: the HTML and CSS checks. `launch`: a website's pre-launch checklist ([launch.md](launch.md)). `security`: an app security pass ([security.md](security.md)). `compliance`: Google Fonts from Google, session replay that records typing, marketing email with no unsubscribe link ([audit.md](audit.md#compliance-checklist); fails on P2). Default: everything but the app security and compliance rules, which only those presets (or naming one in the config) turn on |
@@ -36,7 +37,7 @@ Every option, CI setup, shared settings, your own rules and waivers. The [README
 
 Exit code 1 when a finding reaches the `--fail-on` level (or there are more than `--max-warnings`), 2 when it
 couldn't check (a usage mistake, a path that doesn't exist, a bad config file, a folder it has no permission to
-read, or a file that keeps one rule busy for more than 10 seconds), 0 otherwise, so it can gate a deploy or a CI step.
+read, a file that keeps one rule busy for more than 10 seconds, or a `--fix` with changes to make and nobody to ask), 0 otherwise, so it can gate a deploy or a CI step.
 
 The `--json` report's shape is in [tellsweep-report.schema.json](https://github.com/RunTimeAdmin/tellsweep/blob/main/tellsweep-report.schema.json), which ships with
 the package. What a release may and may not change (report fields, rule ids and renames, exit codes, fingerprints)
@@ -50,7 +51,7 @@ other, and `--fix` keeps them that way. Run the tests with `node --test`.
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
   with:
     fetch-depth: 0      # changed-only compares the pull request with its base branch
-- uses: RunTimeAdmin/tellsweep@v0.40.0
+- uses: RunTimeAdmin/tellsweep@v0.41.0
   with:
     path: .
     fail-on: P0         # P1 or P2 to be stricter, none to only annotate
@@ -110,7 +111,7 @@ For GitHub code scanning, have the Action write SARIF and upload it. The upload 
 in the job's `permissions`:
 
 ```yaml
-- uses: RunTimeAdmin/tellsweep@v0.40.0
+- uses: RunTimeAdmin/tellsweep@v0.41.0
   with:
     format: sarif          # these two inputs need the release after 0.38.0
     output: tellsweep.sarif
@@ -203,7 +204,7 @@ rather than the working copy. With [pre-commit](https://pre-commit.com), add thi
 
 ```yaml
 - repo: https://github.com/RunTimeAdmin/tellsweep
-  rev: v0.40.0           # --staged needs 0.7.0 or later
+  rev: v0.41.0           # --staged needs 0.7.0 or later
   hooks:
     - id: tellsweep
       # args: [--fail-on, P1]   # stricter than the default P0

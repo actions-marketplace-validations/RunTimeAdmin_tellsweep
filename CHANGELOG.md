@@ -10,6 +10,27 @@ release's (scripts/sync-version.mjs).
 
 ## Unreleased
 
+## [0.41.0](https://github.com/RunTimeAdmin/tellsweep/releases/tag/v0.41.0) - 2026-12-30
+
+**Breaking: a script that runs a bare `--fix` now needs `--yes`.** With nobody to ask (CI, a hook, a pipe) and something
+to fix, `--fix` changes nothing and exits 2. `--fix --yes` makes the changes without asking, as before. If you use `--fix`,
+upgrade: earlier releases could delete a sentence a person wrote, break code or damage a file that isn't UTF-8.
+
+- `--fix` shows every change it would make and asks before it makes any, `.gitignore` lines and untracked files included.
+- `--fix` leaves a file alone when it was edited while the question waited.
+- `--fix` deletes a chat opener only when it announces what follows ("Sure! Here is the README:"). A line such as "Sure, I
+  will walk you through it" is still reported, and left for you. It used to be deleted.
+- `--fix` leaves a file that isn't UTF-8 alone and says so. It used to replace every accented letter in a Latin-1 file with
+  `�`, on lines the diff didn't show. Lines it adds to `.gitignore` are appended, so the rest of that file keeps its bytes.
+- `--fix` says when git refuses to untrack a file, and why, and adds no `.gitignore` line for it. It used to report the
+  file as untracked. A file git doesn't track yet is reported as added to `.gitignore`.
+- `--fix` cuts ChatGPT citation markers only from the text and links of documents and HTML, never from code, JSON, YAML, a
+  page's scripts and event handlers, or the code in an MDX file. `?utm_source=chatgpt.com` goes only from the end of a
+  whole link, so a `robots.txt` rule or a blocklist keeps it. It used to turn `url.includes('?utm_source=chatgpt.com')` into `url.includes('')`, which is always true.
+- `--fix` untracks only the file it names. A committed file with a name git reads as a pattern (`:!x.bak`) used to
+  untrack the whole project.
+- `--fix` escapes `[`, `]`, `*` and `?` in the lines it adds to `.gitignore`, so a backup in a Next.js folder such as
+  `app/[id]/` stays ignored.
 - New page, [docs/accuracy.md](docs/accuracy.md): 50 findings drawn at random from the AI-built repos and read by Claude.
   41 were right and 9 were false alarms. `node bench/ai-sample.mjs --release 0.40.0 --draw 50` repeats the draw.
 - The benchmark numbers in the README and docs are from 0.40.0. The headline counts held: 167 of the AI-built repos have a

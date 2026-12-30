@@ -1,5 +1,5 @@
 // The command line: --fix, --dry-run, --fail-on, --format and --changed, run against throwaway git repositories.
-// tellsweep-ok-file chat-preamble chat-signoff prompt-echo-comment box-drawing-divider emoji-log ai-tool-file waiver-no-reason: the tests feed these examples to the CLI
+// tellsweep-ok-file chat-preamble chatgpt-citation chat-signoff prompt-echo-comment box-drawing-divider emoji-log ai-tool-file waiver-no-reason: the tests feed these examples to the CLI
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { fixFiles } from '../src/engine.mjs';
+import { fixFiles, lint } from '../src/engine.mjs';
 
 const cli = join(dirname(fileURLToPath(import.meta.url)), '..', 'tellsweep.mjs');
 // git with no global or system config and an empty home, so the user's own ignores and hooks stay out of it
@@ -47,7 +47,7 @@ test('--fix removes debris, keeps copy, and untracks tool, backup and .env files
     assert.match(dry.stdout, /would untrack \.env .*rotate/);
     assert.match(readFileSync(join(dir, 'README.md'), 'utf8'), /Certainly/); // nothing written
 
-    const r = run(dir, '--fix');
+    const r = run(dir, '--fix', '--yes');
     assert.equal(readFileSync(join(dir, 'README.md'), 'utf8'), '# Tool\n\nIt ships fast.\n\n');
     assert.equal(readFileSync(join(dir, 'app.js'), 'utf8'), '// Routes\napp.get("/", h);\nconst retries = 3;\n');
     assert.ok(existsSync(join(dir, '.env')) && existsSync(join(dir, '.claude/settings.local.json')), 'files stay on disk');
@@ -59,6 +59,106 @@ test('--fix removes debris, keeps copy, and untracks tool, backup and .env files
     assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^\/\.opencode\/plans\/$/m);
     assert.ok(existsSync(join(dir, '.opencode/plans/two.md')));
     assert.match(r.stdout, /clean/); // nothing left to report
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--fix deletes an opener that announces an answer, and leaves a sentence a person could have written', () => {
+  const fixed = (path, text) => fixFiles([{ path, text }])[0]?.text ?? text;
+  for (const line of ['Certainly! Here is the README:', 'Sure! Here\u2019s a summary:', 'Of course! Below is the new version.', 'Here is the updated README:'])
+    assert.equal(fixed('README.md', line + '\n\n# Tool\n'), '# Tool\n', line);
+  for (const text of ['# FAQ\n\nSure, I will walk you through it.\n', '> Of course, I have the logs.\n', 'Got it. I will add the tests tomorrow.\n']) {
+    assert.ok(lint([{ path: 'notes.md', text }]).some((f) => f.id === 'chat-preamble'), 'still reported');
+    assert.equal(fixed('notes.md', text), text);
+  }
+  const code = '# Sure, I have a lock here\nx = 1\n';
+  assert.equal(fixed('a.py', code), code);
+});
+
+test('--fix cuts citation markers from documents and pages, never from code or data', () => {
+  const fixed = (path, text) => fixFiles([{ path, text }])[0]?.text ?? text;
+  const q = '?utm_source=' + 'chatgpt.com';
+  assert.equal(fixed('notes.md', `See [a](https://a.example/${q}).\n`), 'See [a](https://a.example/).\n');
+  assert.equal(fixed('a.html', `<a href="https://a.example/${q}">a</a>\n`), '<a href="https://a.example/">a</a>\n');
+  const script = `<script>if (location.search.includes('${q}')) track('ai');</script>\n`;
+  for (const [path, text] of [['app.js', `if (url.includes('${q}')) source = 'ai';\n`], ['redirects.json', `{"to":"https://a.example/${q}"}\n`], ['conf.yml', `to: https://a.example/${q}\n`], ['parse.py', "ID = 'turn0" + "search1'\n"], ['b.html', script]]) {
+    assert.ok(lint([{ path, text }]).some((f) => f.id === 'chatgpt-citation'), path + ' is still reported');
+    assert.equal(fixed(path, text), text);
+  }
+  assert.equal(fixed('c.html', script + `<a href="https://a.example/${q}">a</a>\n`), script + '<a href="https://a.example/">a</a>\n');
+});
+
+test('--fix cuts citation markers from the text of a page or an MDX file, never from the code in it', () => {
+  const fixed = (path, text) => fixFiles([{ path, text }])[0]?.text ?? text;
+  const q = '?utm_source=' + 'chatgpt.com', link = `https://a.example/${q}`, turn = 'turn0' + 'search1', cite = ':contentReference' + '[oaicite:0]{index=0}';
+  for (const [path, text] of [
+    ['a.mdx', `export const ai = (u) => u.includes('${q}');\n\n# Hi\n`],
+    ['b.mdx', `export const links = [\n  '${link}',\n\n  '${turn}',\n];\n\n# Hi\n`],
+    ['c.mdx', `# Hi\n\n<Track on={(u) => u === '${link}'} id="${turn}" />\n`],
+    ['robots.txt', `Disallow: /*${q}\nDisallow: https://*${q}\n`],
+    ['blocklist.txt', `${q}\n`],
+    ['a.html', `<a onclick="if (n > 1 && url === '${link}') go()" data-id='${turn}' href="javascript:go('${turn}')">x</a>\n`],
+  ]) {
+    assert.ok(lint([{ path, text }]).some((f) => f.id === 'chatgpt-citation'), path + ' is still reported');
+    assert.equal(fixed(path, text), text, path);
+  }
+  // near misses: the same markers in text, a link or an alt text are debris
+  assert.equal(fixed('d.mdx', `import A from './a'\n\nIt grew ${cite} [a](${link}).\n\nimport stays code: {x}\n`), "import A from './a'\n\nIt grew [a](https://a.example/).\n\nimport stays code: {x}\n");
+  assert.equal(fixed('c.html', `<p>Up ${turn}.</p><img alt="A map ${turn}" src="m.png"><a href="${link}&x=1">a</a>\n`), '<p>Up.</p><img alt="A map" src="m.png"><a href="https://a.example/?x=1">a</a>\n');
+});
+
+test('--fix leaves a file that is not UTF-8 alone, and keeps the bytes of a .gitignore that is not', { skip: !hasGit }, () => {
+  const latin = Buffer.from('Certainly! Here is the README:\n\n# Tool\n\ncaf\xe9\n', 'latin1'), ignore = Buffer.from('caf\xe9/\n', 'latin1');
+  const dir = repo({ 'README.md': latin, 'x.js.bak': 'old\n', '.gitignore': ignore });
+  try {
+    const dry = run(dir, '--fix', '--dry-run');
+    assert.match(dry.stdout, /left README\.md alone: it isn't UTF-8/, 'the preview says so too');
+    assert.match(run(dir, '--fix', '--yes').stdout, /left README\.md alone: it isn't UTF-8/);
+    assert.deepEqual(readFileSync(join(dir, 'README.md')), latin);
+    const now = readFileSync(join(dir, '.gitignore'));
+    assert.deepEqual(now.subarray(0, ignore.length), ignore);
+    assert.match(now.toString('latin1'), /^\/x\.js\.bak$/m);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--fix says when git refuses to untrack a file, and when git never had it', { skip: !hasGit }, () => {
+  const dir = repo({ 'app.js': '1;\n', 'x.js.bak': 'one\n' });
+  try {
+    writeFileSync(join(dir, 'x.js.bak'), 'two\n'); git(dir, 'add', '-f', 'x.js.bak');
+    writeFileSync(join(dir, 'x.js.bak'), 'three\n');
+    assert.match(run(dir, '--fix', '--dry-run').stdout, /can't untrack x\.js\.bak: its staged copy differs/);
+    const r = run(dir, '--fix', '--yes');
+    assert.match(r.stdout, /couldn't untrack x\.js\.bak: its staged copy differs/);
+    assert.doesNotMatch(r.stdout, /^ *untracked/m);
+    assert.ok(!existsSync(join(dir, '.gitignore')), 'no line for a file git still tracks');
+    assert.equal(git(dir, 'show', ':x.js.bak').stdout, 'two\n', 'the staged copy is still there');
+
+    git(dir, 'reset', '-q', '--hard');
+    writeFileSync(join(dir, 'new.js.bak'), 'new\n');
+    assert.match(run(dir, '--fix', '--yes').stdout, /added new\.js\.bak to \.gitignore \(git doesn't track it\)/);
+    assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^\/new\.js\.bak$/m);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--fix untracks only the file it names, when git would read the name as a pattern', { skip: !hasGit || process.platform === 'win32' }, () => {
+  const dir = repo({ 'keep.py': '1\n', 'main.js': '2;\n', ':!x.bak': 'old\n' });
+  try {
+    run(dir, '--fix', '--yes');
+    assert.deepEqual(git(dir, 'ls-files').stdout.trim().split('\n').sort(), ['keep.py', 'main.js']);
+    assert.ok(existsSync(join(dir, ':!x.bak')), 'the backup stays on disk');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('--fix writes a .gitignore line that matches a file in a [bracketed] folder', { skip: !hasGit }, () => {
+  const dir = repo({ 'app/[id]/page.tsx': 'export default 1;\n', 'app/[id]/page.tsx.bak': 'export default 0;\n' });
+  try {
+    run(dir, '--fix', '--yes');
+    assert.match(readFileSync(join(dir, '.gitignore'), 'utf8'), /^\/app\/\\\[id\\\]\/page\.tsx\.bak$/m);
+    git(dir, 'add', '-A'); // the backup used to come straight back here
+    assert.deepEqual(git(dir, 'ls-files').stdout.trim().split('\n').sort(), ['.gitignore', 'app/[id]/page.tsx']);
+    const once = readFileSync(join(dir, '.gitignore'), 'utf8');
+    git(dir, 'add', '-f', 'app/[id]/page.tsx.bak');
+    run(dir, '--fix', '--yes');
+    assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), once, 'the line is not added twice');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -113,7 +213,7 @@ test('files saved on Windows: CRLF line ends and a byte-order mark are read the 
     writeFileSync(join(dir, '.claude', 'settings.json'), '\uFEFF' + crlf('{\n  "permissions": { "defaultMode": "bypassPermissions" }\n}\n'));
     const ids = JSON.parse(run(dir, '--json').stdout)[0].findings.map((f) => `${f.id} ${f.file}:${f.line}`).sort();
     assert.deepEqual(ids, ['agent-permission-bypass .claude/settings.json:2', 'box-drawing-divider app.js:1', 'chat-preamble NOTES.md:1', 'chat-preamble README.md:1']);
-    run(dir, '--fix');
+    run(dir, '--fix', '--yes');
     assert.equal(readFileSync(join(dir, 'README.md'), 'utf8'), crlf('# Tool\n\nIt ships fast.\n'));
     assert.equal(readFileSync(join(dir, 'NOTES.md'), 'utf8'), '\uFEFF' + crlf('- ship it\n'));
     assert.equal(readFileSync(join(dir, 'app.js'), 'utf8'), crlf('// Routes\napp.get("/", h);\n'));
@@ -308,7 +408,7 @@ test('.tellsweeprc.json sets levels, ignores paths and fills in flags; the comma
     writeFileSync(join(dir, 'docs', 'guide.md'), 'Certainly! Here is the guide.\n\nIntro.\n');
     writeFileSync(join(dir, '.tellsweeprc.json'), JSON.stringify({ overrides: [{ files: ['docs/'], rules: { 'chat-preamble': 'off' } }] }));
     writeFileSync(join(dir, 'notes.md'), 'Certainly! Here is the note.\n\nBody.\n');
-    runIn('.', '--fix');
+    runIn('.', '--fix', '--yes');
     assert.match(readFileSync(join(dir, 'docs', 'guide.md'), 'utf8'), /^Certainly/);
     assert.equal(readFileSync(join(dir, 'notes.md'), 'utf8'), 'Body.\n');
 
